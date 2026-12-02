@@ -1,6 +1,6 @@
 ---
 name: qiaomu-anything-to-notebooklm
-description: 多源内容智能处理器：支持微信公众号、网页、YouTube、播客（小宇宙/喜马拉雅）、PDF、Markdown等，自动上传到NotebookLM并生成播客/PPT/思维导图等多种格式。支持深度分析模式和飞书文档自动创建
+description: 多源内容智能处理器：支持微信公众号、网页、YouTube、播客（小宇宙/喜马拉雅）、B站（可选 bilibili-subtitle 插件）、PDF、Markdown等，自动上传到NotebookLM并生成播客/PPT/思维导图等多种格式。支持深度分析模式和飞书文档自动创建
 user-invocable: true
 homepage: https://github.com/joeseesun/qiaomu-anything-to-notebooklm
 ---
@@ -8,6 +8,28 @@ homepage: https://github.com/joeseesun/qiaomu-anything-to-notebooklm
 # 多源内容 → NotebookLM 智能处理器
 
 自动从多种来源获取内容，上传到 NotebookLM，并根据自然语言指令生成播客、PPT、思维导图等多种格式。
+
+## Quick Reference
+
+| 任务 | 命令/工具 |
+|------|----------|
+| 抓取微信文章 | MCP `read_weixin_article` |
+| 提取B站字幕 | `python -m bilibili_subtitle "URL" -o /tmp` |
+| 转换文档 | `markitdown /path/to/file -o /tmp/output.md` |
+| 创建笔记本 | `notebooklm create "Title" --json` |
+| 上传文件 | `notebooklm source add file.txt --notebook <id> --wait` |
+| 上传URL | `notebooklm source add <URL> --notebook <id>` |
+| 生成播客 | `notebooklm generate audio` |
+| 生成PPT | `notebooklm generate slide-deck` |
+| 生成思维导图 | `notebooklm generate mind-map` |
+| 等待生成 | `notebooklm artifact wait <task_id>` |
+| 下载文件 | `notebooklm download <type> ./output` |
+
+## 架构说明（编排器 + 可选插件）
+
+- `anything-to-notebooklm` 是主编排器，负责识别来源、转换、上传与生成。
+- `bilibili-subtitle` 是可选插件，仅负责 B 站字幕提取/转录。
+- B 站能力依赖 `bilibili-subtitle`（以及其底层 `BBDown`）；未安装时主流程可继续处理其他来源。
 
 ## 支持的内容源
 
@@ -66,6 +88,9 @@ homepage: https://github.com/joeseesun/qiaomu-anything-to-notebooklm
 ### 11. 搜索关键词
 通过 Web Search 搜索关键词，汇总多个来源的信息
 
+### 12. Bilibili 视频
+通过 bilibili-subtitle 工具提取字幕或转录音频，生成文字稿
+
 ## 前置条件
 
 ### 1. 安装 wexin-read-mcp
@@ -101,6 +126,20 @@ notebooklm login
 notebooklm list  # 验证认证成功
 ```
 
+### 3. 可选 B 站插件（bilibili-subtitle）
+
+如果要处理 Bilibili 链接，需额外安装：
+
+```bash
+# Claude Code
+git clone https://github.com/HamsteRider-m/bilibili-subtitle.git ~/.claude/skills/bilibili-subtitle
+cd ~/.claude/skills/bilibili-subtitle && ./install.sh
+
+# Codex/Agents（如使用该目录）
+git clone https://github.com/HamsteRider-m/bilibili-subtitle.git ~/.agents/skills/bilibili-subtitle
+cd ~/.agents/skills/bilibili-subtitle && ./install.sh
+```
+
 ## 触发方式
 
 ### 微信公众号文章
@@ -129,6 +168,10 @@ notebooklm list  # 验证认证成功
 - **直接传 URL 给 NotebookLM，不下载字幕！** NotebookLM 原生支持 YouTube
 - "把这个YouTube视频做成播客 [YouTube URL]"
 - "这个视频帮我生成思维导图 [YouTube URL]"
+
+### Bilibili 视频
+- "把这个B站视频做成播客 [Bilibili URL]"
+- "这个B站视频帮我生成PPT [BV号]"
 
 ### 本地文件
 - "把这个PDF上传到NotebookLM /path/to/file.pdf"
@@ -174,6 +217,62 @@ notebooklm list  # 验证认证成功
 
 **如果没有明确指令**，默认只上传不生成任何内容，等待用户后续指令。
 
+## Progress Updates
+
+执行过程中提供清晰的状态更新：
+
+```
+⏳ 识别内容源类型...
+✅ 检测到微信公众号文章
+⏳ 抓取文章内容...
+✅ 文章抓取成功：《深度学习的未来趋势》
+⏳ 保存为临时文件...
+✅ 已保存：/tmp/weixin_深度学习_1706234567.txt
+⏳ 创建 NotebookLM 笔记本...
+✅ 笔记本已创建：ID abc-123-def
+⏳ 上传文件到笔记本...
+✅ 上传完成，等待处理...
+✅ 处理完成！
+⏳ 生成播客...
+✅ 播客生成完成！
+⏳ 下载文件...
+✅ Done!
+```
+
+## Output Summary
+
+任务完成后，按以下格式输出：
+
+**仅上传（无生成）**：
+```
+✅ 内容已上传到 NotebookLM！
+
+📓 笔记本：[标题]
+   ID: abc-123-def
+
+📄 来源：filename.txt
+   ID: source-xyz-789
+
+💡 后续操作：
+   - 提问：notebooklm ask "总结这篇文章"
+   - 播客：notebooklm generate audio
+   - PPT：notebooklm generate slide-deck
+```
+
+**上传并生成**：
+```
+✅ [内容类型]已转换为[输出格式]！
+
+📄 来源：[标题/文件名]
+👤 作者：[作者]（如有）
+📅 日期：[日期]（如有）
+
+🎙️ [输出格式]已生成：
+📁 文件：/tmp/output_file.mp3
+⏱️ 时长/页数：约 X 分钟/页
+📊 大小：X MB
+```
+
 ## 工作流程
 
 ### Step 1: 识别内容源类型
@@ -184,6 +283,7 @@ Claude 自动识别输入类型：
 |---------|-------|---------|
 | `https://mp.weixin.qq.com/s/` | 微信公众号 | MCP 工具抓取 |
 | `https://youtube.com/...` 或 `https://youtu.be/...` | YouTube | 直接传递给 NotebookLM |
+| `https://bilibili.com/...` 或 `BV1xxx` | Bilibili 视频 | bilibili-subtitle 提取 → TXT |
 | `xiaoyuzhoufm.com` 或 `ximalaya.com` 或 `bilibili.com` | 播客/视频 | Get笔记 API 转写 → TXT |
 | `x.com` 或 `twitter.com` | X/Twitter 帖子 | 内置代理级联抓取 → TXT |
 | `https://` 或 `http://`（付费网站） | 付费墙网页 | 内置付费墙绕过（UA伪装+archive.today）→ TXT |
@@ -235,6 +335,11 @@ Claude 自动识别输入类型：
   4. **AMP 页面** — AMP 版本通常没有付费墙
   5. **archive.today** — 从网页存档获取全文
   - 支持的付费网站：NYT、WSJ、FT、Economist、Bloomberg、Washington Post、New Yorker、Wired、The Atlantic、Medium、MIT Technology Review、SCMP 等 300+ 站点
+
+**Bilibili 视频**：
+- 使用 bilibili-subtitle 提取字幕/转录
+- 命令：`python -m bilibili_subtitle "URL" -o /tmp --skip-summary`
+- 保存为 TXT：`/tmp/{video_id}.transcript.md`
 
 **Office 文档/电子书/PDF**：
 - **EPUB**：使用 Python ebooklib + BeautifulSoup 直接提取文本（避免 Calibre 架构问题）
@@ -505,57 +610,35 @@ python ~/.claude/skills/qiaomu-anything-to-notebooklm/main.py \
 
 ## 错误处理
 
-### URL 格式错误
-```
-❌ 错误：URL 格式不正确
+### 1. 微信文章获取失败
+- **错误**：无法获取文章内容
+- **原因**：文章已删除、需要登录、网络问题、反爬虫拦截
+- **解决**：检查链接是否正确，等待 2-3 秒后重试
+- **备选**：手动复制文章内容
 
-必须是微信公众号文章链接：
-https://mp.weixin.qq.com/s/xxx
+### 2. NotebookLM 认证失败
+- **错误**：Auth/cookie error
+- **原因**：认证过期或未登录
+- **解决**：运行 `notebooklm login` 重新登录
+- **验证**：`notebooklm status` 检查状态
 
-你提供的链接：https://example.com
-```
+### 3. 文件上传失败
+- **错误**：Invalid file or upload error
+- **原因**：文件路径错误、权限问题、文件过大
+- **解决**：检查文件路径和权限
+- **备选**：尝试转换为更小的文件
 
-### 文章获取失败
-```
-❌ 错误：无法获取文章内容
+### 4. 生成任务失败
+- **错误**：Generation failed
+- **原因**：内容太短（<100字）、太长（>50万字）、服务异常
+- **解决**：检查内容长度，稍后重试
+- **备选**：尝试其他格式（如报告代替播客）
 
-可能原因：
-1. 文章已被删除
-2. 文章需要登录查看（暂不支持）
-3. 网络连接问题
-4. 微信反爬虫拦截（请稍后重试）
-
-建议：
-- 检查链接是否正确
-- 等待 2-3 秒后重试
-- 或手动复制文章内容
-```
-
-### NotebookLM 认证失败
-```
-❌ 错误：NotebookLM 认证失败
-
-请运行以下命令重新登录：
-  notebooklm login
-
-然后验证：
-  notebooklm list
-```
-
-### 生成任务失败
-```
-❌ 错误：播客生成失败
-
-可能原因：
-1. 文章内容太短（< 100 字）
-2. 文章内容太长（> 50万字）
-3. NotebookLM 服务异常
-
-建议：
-- 检查文章长度是否适中
-- 稍后重试
-- 或尝试其他格式（如生成报告）
-```
+### 5. MCP 工具未找到
+- **错误**：Tool not found: read_weixin_article
+- **原因**：MCP 服务器未配置或未启动
+- **解决**：检查 `~/.claude/config.json` 配置，重启 Claude Code
+- **验证**：`python ~/.agents/skills/anything-to-notebooklm/wexin-read-mcp/src/server.py`
 
 ## 高级功能
 
@@ -652,8 +735,6 @@ Skill 会将要求作为 instructions 传给 NotebookLM。
 
 ## 故障排查
 
-### 1. MCP 工具未找到
-
 ```bash
 # 测试 MCP 服务器
 python ~/.claude/skills/qiaomu-anything-to-notebooklm/wexin-read-mcp/src/server.py
@@ -673,28 +754,8 @@ notebooklm status
 # 重新登录
 notebooklm login
 
-# 验证
-notebooklm list
-```
-
-### 3. 文件权限问题
-
-```bash
-# 确保临时目录可写
-chmod 755 /tmp
-
-# 测试写入
-touch /tmp/test.txt && rm /tmp/test.txt
-```
-
-### 4. 生成任务卡住
-
-```bash
-# 检查任务状态
+# 检查生成任务状态
 notebooklm artifact list
-
-# 如果显示 "pending" 超过 10 分钟，取消重试
-# （目前 CLI 不支持取消，需要在网页端操作）
 ```
 
 ## 典型使用场景
@@ -735,8 +796,35 @@ https://mp.weixin.qq.com/s/abc123
 
 → 生成思维导图，一目了然
 
+### 示例 7：Bilibili 视频 → 播客
+
+**用户输入**：
+```
+把这个B站视频做成播客 https://www.bilibili.com/video/BV1234567890/
+```
+
+**执行流程**：
+1. 识别为 Bilibili 链接
+2. bilibili-subtitle 提取字幕/转录
+3. 保存为 TXT
+4. 上传到 NotebookLM
+5. 生成播客
+
+**输出**：
+```
+✅ B站视频已转换为播客！
+
+🎬 视频：深度学习入门教程
+⏱️ 时长：45 分钟
+
+🎙️ 播客已生成：
+📁 文件：/tmp/bilibili_BV1234567890_podcast.mp3
+⏱️ 时长：约 12 分钟
+📊 大小：18.5 MB
+```
+
 ---
 
 **Skill 创建时间**：2026-01-25
-**最后更新**：2026-01-25
-**版本**：v1.0.0
+**最后更新**：2026-01-26
+**版本**：v1.1.0
